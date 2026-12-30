@@ -655,6 +655,38 @@ test("stateful ON requests one delay and disabling exposure removes only these c
   assert.deepEqual(h.accessories, [unrelated]);
 });
 
+test("each Delay button accepts one ON burst and rearms after its own reset", async (t) => {
+  const h = harness(t, {
+    enableScheduleDelay: true,
+    scheduleDelayPerVacuum: true,
+  });
+  h.sync();
+  const all = h.characteristic(null, "delay");
+  const first = h.characteristic("a", "delay");
+  const second = h.characteristic("b", "delay");
+  for (let i = 0; i < 18; i++) {
+    all.set(true);
+    first.set(true);
+    first.set(false);
+  }
+  second.set(true);
+  await h.manager.commandTail;
+  const batch = [
+    ["a", "delay"],
+    ["b", "delay"],
+    ["a", "delay"],
+    ["b", "delay"],
+  ];
+  assert.deepEqual(h.calls, batch);
+  await new Promise((resolve) => setTimeout(resolve, 1600));
+  for (const button of [all, first, second]) {
+    assert.deepEqual(button.notifications, [false]);
+    button.set(true);
+  }
+  await h.manager.commandTail;
+  assert.deepEqual(h.calls, [...batch, ...batch]);
+});
+
 for (const result of ["pending", "success", "failure"]) {
   test(`delay pulse ends after 1.5 seconds with a ${result} cloud request`, async (t) => {
     const h = harness(t, {

@@ -83,10 +83,9 @@ test("adapter uses existing authentication, correct timer envelopes and acknowle
     },
   };
   const api = createNativeScheduleApi(roborock, coordinator);
-  assert.equal(await api.isCleaning("robot"), true);
   await api.putTimer("robot", "123", false);
   await api.putJob("robot", "7", { cron: "0 10 ? * 5", enabled: true });
-  await api.dock("robot");
+  assert.equal(await api.dockIfCleaning("robot"), true);
   const commands = calls.filter((c) => c[0] === "command");
   assert.deepEqual(
     commands.map((c) => c[2]),

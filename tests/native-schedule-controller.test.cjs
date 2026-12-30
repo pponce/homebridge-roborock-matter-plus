@@ -11,6 +11,7 @@ const {
 } = require("../roborockLib/lib/scheduleCalendar");
 const {
   cleaningFromStatus,
+  createNativeScheduleApi,
   parseTimers,
 } = require("../roborockLib/lib/nativeScheduleApi");
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -83,13 +84,12 @@ function harness(
       if (h.mirrorCloudFlag)
         h.jobs.find((job) => `timer-${job.id}` === id).enabled = enabled;
     },
-    isCleaning: async () => {
+    dockIfCleaning: async () => {
       h.statusReads++;
-      return h.cleaning;
-    },
-    dock: async () => {
+      if (!h.cleaning) return false;
       h.calls.push(["dock"]);
       h.cleaning = false;
+      return true;
     },
   };
   h.newController = (config = {}) => {
@@ -147,6 +147,140 @@ for (const action of ["pause", "delay", "startDelay"]) {
     assert.equal(h.calls.filter(([kind]) => kind === "dock").length, 1);
     assert.equal(restarted.status("robot").paused, false);
     assert.equal(restarted.status("robot").delayed, false);
+  });
+}
+
+// Drive the real adapter with fresh robot replies while the controller owns
+// the schedule changes. A dock acknowledgement can precede a state change.
+function washHarness(t, states, rejectedCommand) {
+  const h = harness(t);
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: h.now });
+  h.commands = [];
+  h.logs = [];
+  h.controller.log = (id, message) => h.logs.push([id, message]);
+  const adapter = createNativeScheduleApi(
+    {
+      messageQueueHandler: {
+        async sendRequest(duid, method, params, secure, unused, options) {
+          assert.equal(duid, "robot");
+          assert.equal(method, "get_status");
+          assert.deepEqual(params, []);
+          if (h.statusReads++) assert.ok(options.requestTimeoutMs <= 8000);
+          const next = states.shift();
+          assert.ok(next, "unexpected status read");
+          return [{ charge_status: 1, ...next }];
+        },
+      },
+      vacuums: {
+        robot: {
+          async command(duid, method, params, options) {
+            assert.equal(duid, "robot");
+            assert.deepEqual(params, []);
+            assert.equal(options.waitForResult, true);
+            assert.equal(options.throwOnError, true);
+            assert.equal(h.calls.length, 0);
+            h.commands.push(method);
+            if (method === rejectedCommand) throw new Error("command refused");
+          },
+        },
+      },
+    },
+    {
+      currentThrottleError: () => undefined,
+      recordRequest() {},
+      recordThrottle() {},
+    }
+  );
+  h.controller.api.dockIfCleaning = adapter.dockIfCleaning;
+  h.run = async (action, expectedFailure) => {
+    const run = h.controller.execute("robot", action);
+    const result = expectedFailure ? assert.rejects(run, expectedFailure) : run;
+    // Advance the clock through both bounded status checks.
+    for (let i = 0; i < 16; i++) {
+      await new Promise((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(1000);
+    }
+    await result;
+  };
+  return h;
+}
+
+const washing = { state: 23, in_cleaning: 3 };
+const paused = { state: 10, in_cleaning: 3 };
+const returning = { state: 6, in_cleaning: 0 };
+
+for (const action of ["pause", "delay", "startDelay"]) {
+  test(`${action} stops an active wash and confirms return before editing schedules`, async (t) => {
+    const h = washHarness(t, [
+      washing,
+      washing,
+      paused,
+      paused,
+      { state: 10, in_cleaning: 0 },
+      returning,
+    ]);
+    await h.run(action);
+    assert.deepEqual(h.commands, ["app_stop_wash", "app_charge"]);
+    assert.equal(h.statusReads, 6);
+    assert.match(h.logs[0][1], /stopped mop washing.*state 6/);
+    if (action === "pause") {
+      assert.ok(h.timers.every((timer) => !timer.enabled));
+      assert.equal(h.controller.status("robot").paused, true);
+    } else {
+      assert.deepEqual(
+        h.jobs.map((j) => j.cron),
+        ["0 10 ? * 1,2,3,4,5", "30 10 ? * 1,2,3,4,5"]
+      );
+    }
+  });
+}
+
+test("travelling to wash goes directly to charge", async (t) => {
+  const h = washHarness(t, [{ state: 26, in_cleaning: 3 }]);
+  await h.run("pause");
+  assert.deepEqual(h.commands, ["app_charge"]);
+  assert.equal(h.statusReads, 1);
+});
+
+for (const state of [6, 8, 15, 100]) {
+  test(`state ${state} after wash stop needs no extra dock command`, async (t) => {
+    const h = washHarness(t, [washing, { state, in_cleaning: 0 }]);
+    await h.run("pause");
+    assert.deepEqual(h.commands, ["app_stop_wash"]);
+    assert.ok(h.timers.every((timer) => !timer.enabled));
+  });
+}
+
+for (const state of [23, 26]) {
+  test(`state ${state} without a cleaning task leaves the dock alone`, async (t) => {
+    const h = washHarness(t, [{ state, in_cleaning: 0 }]);
+    await h.run("delay");
+    assert.deepEqual(h.commands, []);
+    assert.equal(h.jobs[0].cron, "0 9 ? * 1,2,3,4,5");
+    assert.equal(h.jobs[1].cron, "30 10 ? * 1,2,3,4,5");
+    assert.equal(cleaningFromStatus({ state }), false);
+  });
+}
+
+for (const [reason, states, error, rejected] of [
+  ["wash stop refused", [washing], /command refused/, "app_stop_wash"],
+  ["new clean", [washing, { state: 18 }], /washing stopped/],
+  ["missing state", [washing, {}], /fresh cleaning state/],
+  ["new task", [washing, { state: 10, in_cleaning: 2 }], /washing stopped/],
+  ["wash still active", Array(5).fill(washing), /washing stopped/],
+  ["charge refused", [washing, paused], /command refused/, "app_charge"],
+  ["still paused", [washing, ...Array(5).fill(paused)], /confirm return/],
+]) {
+  test(`no replay or schedule edits when docking fails (${reason})`, async (t) => {
+    const h = washHarness(t, [...states], rejected);
+    await h.run("pause", error);
+    const charging = states.includes(paused);
+    assert.deepEqual(
+      h.commands,
+      charging ? ["app_stop_wash", "app_charge"] : ["app_stop_wash"]
+    );
+    assert.deepEqual(h.calls, []);
+    assert.equal(h.controller.status("robot").paused, false);
   });
 }
 

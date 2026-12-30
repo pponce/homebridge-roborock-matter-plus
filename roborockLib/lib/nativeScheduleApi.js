@@ -34,17 +34,22 @@ function parseTimers(value) {
     return { id, enabled: entry[1] === "on" };
   });
 }
-function cleaningFromStatus(value) {
+function parseStatus(value) {
   if (Array.isArray(value) && value.length === 1) value = value[0];
   if (!value || !Number.isInteger(value.state))
     throw new Error("Robot did not return a fresh cleaning state");
-  if ([5, 11, 17, 18].includes(value.state)) return true;
+  return value;
+}
+
+function cleaningFromStatus(value) {
+  const status = parseStatus(value);
+  if ([5, 11, 17, 18].includes(status.state)) return true;
   // Mop washing during a task does not mean the task has finished.
-  if ([23, 26].includes(value.state) && [1, 2, 3].includes(value.in_cleaning))
+  if ([23, 26].includes(status.state) && [1, 2, 3].includes(status.in_cleaning))
     return true;
   if (
     [2, 3, 6, 8, 10, 12, 14, 15, 16, 22, 23, 26, 28, 29, 100].includes(
-      value.state
+      status.state
     )
   )
     return false;
@@ -81,6 +86,52 @@ function createNativeScheduleApi(roborock, coordinator) {
       throw new Error("Robot command connection is unavailable");
     return guarded(() => vacuum.command(duid, method, params, WRITE));
   }
+  async function readStatus(duid, options = READ) {
+    const throttle = coordinator.currentThrottleError();
+    if (throttle) throw throttle;
+    coordinator.recordRequest("read");
+    return guarded(async () =>
+      parseStatus(
+        await roborock.messageQueueHandler.sendRequest(
+          duid,
+          "get_status",
+          [],
+          false,
+          false,
+          options
+        )
+      )
+    );
+  }
+
+  // Both wash commands can be acknowledged before the state changes. Only
+  // poll status, never replay either write. charge_status can stay set even
+  // while the robot is washing or moving away from the dock.
+  async function waitForWashTransition(duid, task, phase) {
+    const deadline = Date.now() + 8000;
+    for (const delay of [750, 1000, 1500, 2000]) {
+      if (Date.now() + delay + 1000 > deadline) break;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      const requestTimeoutMs = deadline - Date.now();
+      if (requestTimeoutMs < 1000) break;
+      const { state, in_cleaning: active } = await readStatus(duid, {
+        ...READ,
+        requestTimeoutMs,
+      });
+      if (Date.now() > deadline) break;
+      if (active !== undefined && active !== 0 && active !== task) break;
+      if ([6, 8, 15, 100].includes(state) && !active) return state;
+      if (phase === "pause" && state === 10) return state;
+      // Only a stale report of the previous state is safe to wait through.
+      if (state !== (phase === "pause" ? 23 : 10)) break;
+    }
+    throw new Error(
+      phase === "pause"
+        ? "Could not confirm mop washing stopped. No return command was sent"
+        : "Could not confirm return to dock after stopping mop washing"
+    );
+  }
+
   const api = {
     enqueue: (operation) =>
       coordinator.enqueue(operation, (error) => {
@@ -138,24 +189,32 @@ function createNativeScheduleApi(roborock, coordinator) {
       await spaceWrite("fallbackWrite");
       await command(duid, "upd_timer", [id, enabled ? "on" : "off"]);
     },
-    isCleaning: async (duid) =>
-      guarded(async () => {
-        return cleaningFromStatus(
-          await roborock.messageQueueHandler.sendRequest(
-            duid,
-            "get_status",
-            [],
-            false,
-            false,
-            READ
-          )
-        );
-      }),
-    dock: async (duid) => {
-      // One explicit, acknowledged command. No deferred docking retry can
-      // interrupt a later manual clean started by the owner.
+    dockIfCleaning: async (duid, log = () => {}) => {
+      const status = await readStatus(duid);
+      if (!cleaningFromStatus(status)) return false;
+
+      // State 26 is still travelling to wash. Only state 23 needs the wash
+      // stopped first. A standalone wash has no active cleaning task.
+      if (status.state !== 23) {
+        await spaceWrite();
+        await command(duid, "app_charge", []);
+        return true;
+      }
+
+      const task = status.in_cleaning;
       await spaceWrite();
-      await command(duid, "app_charge", []);
+      await command(duid, "app_stop_wash", []);
+      let state = await waitForWashTransition(duid, task, "pause");
+      if (state === 10) {
+        await spaceWrite();
+        await command(duid, "app_charge", []);
+        state = await waitForWashTransition(duid, task, "return");
+      }
+      log(
+        duid,
+        `Schedule control stopped mop washing and confirmed return to dock (state ${state}).`
+      );
+      return true;
     },
   };
   return api;

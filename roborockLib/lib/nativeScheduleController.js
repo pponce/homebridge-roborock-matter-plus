@@ -527,15 +527,13 @@ class NativeScheduleController {
       if (!["pause", "delay", "startDelay"].includes(action))
         throw new Error("Unknown schedule control action");
       if (action === "startDelay" && this.status(duid).delayed) return;
-      // Only an interrupted clean can make a recent schedule eligible again.
-      // Without docking, leave the current run alone and delay future runs.
+      // Dock only on an explicit request, never during recovery. Use the task
+      // observed before docking to decide whether to delay a recent run.
       const isCleaning = this.options.scheduleReturnToDock
-        ? await this.api.isCleaning(duid)
+        ? await this.api.dockIfCleaning(duid, this.log)
         : false;
       if (typeof isCleaning !== "boolean")
         throw new Error("Fresh robot cleaning state is unavailable");
-      // Dock only for this explicit request. Recovery never calls this path.
-      if (isCleaning) await this.api.dock(duid);
       if (s?.paused) {
         if (action === "pause" && s.pauseSource === "delay") {
           s.pauseSource = "pause";
