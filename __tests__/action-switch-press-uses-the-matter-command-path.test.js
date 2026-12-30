@@ -292,19 +292,31 @@ describe("the switch behaves like a button, not a state", () => {
     expect(await harness.on.getHandler()).toBe(false);
   });
 
-  test("it turns itself off again", async () => {
+  test("one command per switch until it turns itself off again", async () => {
     jest.useFakeTimers();
     try {
-      const harness = createHarness();
-      // HAP writes the new value before it calls the set handler, which is
-      // what leaves the switch stuck on if nothing puts it back.
-      harness.on.value = true;
-      harness.on.setHandler(true);
-      expect(harness.on.value).toBe(true);
+      const dock = createHarness();
+      const pause = createHarness({ action: "pause" });
+      // Simulate Home setting the characteristic ON during a gesture.
+      dock.on.value = true;
+      for (let i = 0; i < 18; i++) {
+        expect(dock.on.setHandler(true)).toBeUndefined();
+      }
+      await pause.press();
+      expect(dock.appCharge).toHaveBeenCalledTimes(1);
+      expect(pause.appPause).toHaveBeenCalledTimes(1);
 
-      jest.advanceTimersByTime(2000);
+      jest.advanceTimersByTime(1499);
+      dock.on.setHandler(false);
+      await dock.press();
+      expect(dock.appCharge).toHaveBeenCalledTimes(1);
+      expect(dock.on.value).toBe(true);
 
-      expect(harness.on.value).toBe(false);
+      // Repeated writes must leave the original reset deadline intact.
+      jest.advanceTimersByTime(1);
+      expect(dock.on.value).toBe(false);
+      await dock.press();
+      expect(dock.appCharge).toHaveBeenCalledTimes(2);
     } finally {
       jest.useRealTimers();
     }

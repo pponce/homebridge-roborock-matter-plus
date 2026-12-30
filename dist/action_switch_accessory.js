@@ -163,10 +163,10 @@ class RoborockActionSwitchAccessory {
      * with the robot's name and the transport it used.
      */
     async handlePress(value) {
-        if (!value) {
-            // The switch turning itself off again. Not a command.
+        // Home can write ON repeatedly during one gesture. Use this switch's
+        // original reset deadline, even if an OFF or a GET arrives in between.
+        if (!value || this.resetTimer !== null)
             return;
-        }
         this.scheduleReset();
         try {
             const vacuum = this.platform.getMatterVacuum(this.duid);
@@ -191,9 +191,6 @@ class RoborockActionSwitchAccessory {
             this.duid);
     }
     scheduleReset() {
-        if (this.resetTimer) {
-            (0, timers_1.clearTimer)(this.resetTimer);
-        }
         const timer = (0, timers_1.scheduleTimer)(() => {
             var _a;
             this.resetTimer = null;

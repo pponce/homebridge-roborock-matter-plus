@@ -225,10 +225,9 @@ export default class RoborockActionSwitchAccessory {
    * with the robot's name and the transport it used.
    */
   private async handlePress(value: CharacteristicValue): Promise<void> {
-    if (!value) {
-      // The switch turning itself off again. Not a command.
-      return;
-    }
+    // Home can write ON repeatedly during one gesture. Use this switch's
+    // original reset deadline, even if an OFF or a GET arrives in between.
+    if (!value || this.resetTimer !== null) return;
 
     this.scheduleReset();
 
@@ -267,10 +266,6 @@ export default class RoborockActionSwitchAccessory {
   }
 
   private scheduleReset(): void {
-    if (this.resetTimer) {
-      clearTimer(this.resetTimer);
-    }
-
     const timer = scheduleTimer(() => {
       this.resetTimer = null;
       this.accessory
