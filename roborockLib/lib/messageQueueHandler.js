@@ -175,6 +175,8 @@ function describeCloudSilence(adapter, duid, receiptsAtSend) {
  *   only an acknowledgement, with the real payload arriving on protocol 301.
  * @property {string} [method] The Roborock method, kept for diagnostics.
  * @property {"local" | "cloud"} [transport] The transport it was sent over.
+ * @property {"read" | "write" | "fire-and-forget" | "secure-map"} [operationClass]
+ * @property {number} [sessionGeneration]
  */
 
 /**
@@ -205,6 +207,7 @@ function describeCloudSilence(adapter, duid, receiptsAtSend) {
  * @property {{sendPaused: boolean, observeTimeout: (observation: any) => void} | null} [recovery]
  * @property {number} [linkId] which connection is current
  * @property {(options?: {timeoutMs?: number}) => Promise<number>} [waitUntilReady]
+ * @property {() => number} [getSessionGeneration]
  * @property {() => boolean} [isReady]
  * @property {() => boolean} isConnected
  * @property {(duid: string, message: Buffer, onNotSent?: (error: Error) => void) => void} sendMessage
@@ -342,6 +345,8 @@ function errorText(error) {
  * @property {boolean} [preferLocal]
  * @property {boolean} [allowOfflineCloudSend]
  * @property {number} [requestTimeoutMs]
+ * @property {number} [cloudGateTimeoutMs]
+ * @property {"read" | "write" | "fire-and-forget" | "secure-map"} [operationClass]
  */
 
 class messageQueueHandler {
@@ -370,6 +375,7 @@ class messageQueueHandler {
     _unused = false,
     options = {}
   ) {
+    const cloudGateTimeout = options.cloudGateTimeoutMs || 10000;
     // An explicit timeout is the caller's total budget, including readiness.
     const explicitTimeout = Number(options.requestTimeoutMs);
     const deadline =
@@ -592,12 +598,12 @@ class messageQueueHandler {
       // No frame or pending RPC exists while the reply subscription is pending.
       try {
         const remaining =
-          deadline === undefined ? 10000 : deadline - Date.now();
+          deadline === undefined ? cloudGateTimeout : deadline - Date.now();
         if (remaining <= 0) throw budgetExpired();
         waitedForReadiness =
           this.adapter.rr_mqtt_connector.isReady?.() === false;
         await this.adapter.rr_mqtt_connector.waitUntilReady?.({
-          timeoutMs: Math.min(10000, remaining),
+          timeoutMs: Math.min(cloudGateTimeout, remaining),
         });
       } catch (error) {
         this.adapter.noteTransportOutcome?.(duid, "cloud", "notSent");
@@ -632,10 +638,11 @@ class messageQueueHandler {
       this.adapter.rr_mqtt_connector.recovery &&
       !this.adapter.rr_mqtt_connector.isReady?.()
     ) {
-      const remaining = deadline === undefined ? 10000 : deadline - Date.now();
+      const remaining =
+        deadline === undefined ? cloudGateTimeout : deadline - Date.now();
       if (remaining <= 0) throw budgetExpired();
       await this.adapter.rr_mqtt_connector.waitUntilReady?.({
-        timeoutMs: Math.min(10000, remaining),
+        timeoutMs: Math.min(cloudGateTimeout, remaining),
       });
       mqttConnectionState = this.adapter.rr_mqtt_connector.isConnected();
       roborockMessage = await this.adapter.message.buildRoborockMessage(
@@ -857,7 +864,9 @@ class messageQueueHandler {
           Number(options.requestTimeoutMs) > 0;
         try {
           await this.adapter.rr_mqtt_connector.waitUntilReady?.({
-            timeoutMs: explicitBudget ? Math.min(10000, retryTimeout) : 10000,
+            timeoutMs: explicitBudget
+              ? Math.min(options.cloudGateTimeoutMs || 10000, retryTimeout)
+              : options.cloudGateTimeoutMs || 10000,
           });
         } catch (error) {
           this.adapter.noteTransportOutcome?.(duid, "cloud", "notSent");
@@ -1079,6 +1088,15 @@ class messageQueueHandler {
         secure,
         method,
         transport: "cloud",
+        operationClass:
+          context.options.operationClass ||
+          (secure
+            ? "secure-map"
+            : /^(get_|prop\.get)/.test(method)
+              ? "read"
+              : "write"),
+        sessionGeneration:
+          this.adapter.rr_mqtt_connector.getSessionGeneration?.(),
       };
       this.adapter.pendingRequests.set(messageID, pendingRequest);
 

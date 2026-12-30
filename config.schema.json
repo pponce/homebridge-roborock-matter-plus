@@ -354,6 +354,75 @@
         "type": "integer",
         "minimum": 1,
         "default": 180
+      },
+      "enableSchedulePauseUntilTomorrow": {
+        "title": "Pause Schedules",
+        "type": "boolean",
+        "default": false,
+        "description": "Turn Pause Active on in Apple Home to pause enabled schedules. Turn it off to restore them."
+      },
+      "schedulePauseAll": {
+        "title": "Pause all vacuums switch",
+        "type": "boolean",
+        "default": true,
+        "description": "Adds one Pause Active switch for all vacuums when Pause Schedules is enabled."
+      },
+      "schedulePausePerVacuum": {
+        "title": "Per vacuum pause switches",
+        "type": "boolean",
+        "default": false,
+        "description": "Adds a Pause Active switch for each vacuum when Pause Schedules is enabled."
+      },
+      "enableScheduleDelay": {
+        "title": "Delay Schedules",
+        "type": "boolean",
+        "default": false,
+        "description": "Each press adds one interval to today's eligible schedules. Turn Delay Active off to restore the original times."
+      },
+      "scheduleDelayAll": {
+        "title": "Delay all vacuums switch",
+        "type": "boolean",
+        "default": true,
+        "description": "Adds a momentary delay switch and a Delay Active switch for all vacuums when Delay Schedules is enabled."
+      },
+      "scheduleDelayPerVacuum": {
+        "title": "Per vacuum Delay switches",
+        "type": "boolean",
+        "default": false,
+        "description": "Adds a momentary delay switch and a Delay Active switch for each vacuum when Delay Schedules is enabled."
+      },
+      "scheduleDelayMinutes": {
+        "title": "Delay interval (minutes)",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1440,
+        "default": 60,
+        "description": "One interval applies to all delay switches. A delay that reaches or passes the daily reset becomes a pause."
+      },
+      "scheduleReturnToDock": {
+        "title": "Return to Dock When Pausing or Delaying Schedules",
+        "type": "boolean",
+        "default": false,
+        "description": "When you pause or delay schedules, send the selected vacuums back to their docks if they are cleaning, including manual runs. Delay can also reschedule the most recent cleaning due in the last 10 minutes. Leave off to let cleaning continue and delay only upcoming runs."
+      },
+      "exposeSchedulePauseUntilTomorrowSwitch": {
+        "title": "Expose Pause Until Tomorrow Switch",
+        "type": "boolean",
+        "default": false,
+        "description": "Use one shared Apple Home switch to control automatic resume for all vacuums. The switch overrides the setting below and keeps its value across restarts."
+      },
+      "schedulePauseUntilTomorrow": {
+        "title": "Pause Until Tomorrow",
+        "type": "boolean",
+        "default": true,
+        "description": "Resume paused schedules at the next daily reset. Turn off to keep them paused until you restore them or turn automatic resume back on. The Apple Home switch takes precedence when exposed."
+      },
+      "scheduleResetTime": {
+        "title": "Daily reset time",
+        "type": "string",
+        "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+        "default": "00:05",
+        "description": "Homebridge uses its local time to restore delayed times daily and resume pauses when Pause Until Tomorrow is on. Homebridge must be running and connected to restore on time."
       }
     },
     "required": ["email"]

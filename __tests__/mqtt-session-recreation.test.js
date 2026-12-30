@@ -242,6 +242,9 @@ test("pending cloud writes reject with an unknown outcome, without replay; local
   expect(mockClients).toHaveLength(2);
   expect(await write.result).toMatchObject({
     code: "MQTT_SESSION_REPLACED",
+    ambiguousWrite: true,
+    operationClass: "write",
+    method: "app_start",
     transientKind: "mqtt session replaced",
     unansweredRequest: false,
   });
@@ -639,4 +642,46 @@ test("the last eligible timeout remains in diagnostics after recovery disconnect
   expect(snapshot().generation).toBe(2);
   expect(snapshot().lastEligibleRead.generation).toBe(1);
   expect(snapshot().rawSilenceDuringRequest).toBeNull();
+});
+
+test("queued schedule batches defer preventive refresh even between their cloud requests", async () => {
+  const {
+    ScheduleAccountCoordinator,
+    ScheduleWriteBatcher,
+  } = require("../src/hap_schedule_accessory.ts");
+  const account = new ScheduleAccountCoordinator();
+  let finish;
+  const batcher = new ScheduleWriteBatcher(
+    () =>
+      account.enqueue(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve(new Map());
+          }),
+        () => new Map()
+      ),
+    (x) => x.id,
+    1000
+  );
+  await restartWith({
+    enableMqttSessionRecovery: true,
+    enableMqttPreventiveRefresh: true,
+    mqttPreventiveRefreshMinutes: 1,
+    isScheduleOperationPending: () => account.busy || batcher.busy,
+  });
+  await jest.advanceTimersByTimeAsync(59500);
+  const write = batcher.enqueue({ id: "timer" });
+  await jest.advanceTimersByTimeAsync(500);
+  expect(account.busy).toBe(false);
+  expect(batcher.busy).toBe(true);
+  expect(mockClients[0].endAsync).not.toHaveBeenCalled();
+  await jest.advanceTimersByTimeAsync(60000);
+  expect(account.busy).toBe(true);
+  expect(adapter.pendingRequests.size).toBe(0);
+  expect(mockClients[0].endAsync).not.toHaveBeenCalled();
+  finish();
+  expect(await write).toBe(true);
+  await jest.advanceTimersByTimeAsync(60000);
+  expect(mockClients[0].endAsync).toHaveBeenCalledWith(true);
+  await replacementReady();
 });

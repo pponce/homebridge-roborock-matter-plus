@@ -1,0 +1,58 @@
+name: Schedule controls verification
+on:
+  push:
+    branches: [verify/schedule-3432-plus, verify/schedule-3432-home]
+permissions:
+  contents: write
+  checks: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Format and validate
+        shell: bash
+        run: |
+          npm run lint:fix > /tmp/format-output.txt
+          npm run lint
+          git add -u
+      - name: Typecheck and build
+        shell: bash
+        run: |
+          npm run typecheck 2>&1 | tee /tmp/typecheck.txt
+          npm run build 2>&1 | tee /tmp/build.txt
+          git add -f dist
+      - name: Exercise schedule controls
+        shell: bash
+        run: |
+          node --test tests/*.test.cjs 2>&1 | tee /tmp/node-test.txt
+          if compgen -G 'tests/test_*.py' > /dev/null; then
+            python3 -m unittest discover -s tests -p 'test_*.py'
+          fi
+      - name: Run Jest
+        run: npm test -- --runInBand --json --outputFile=/tmp/schedule-results.json
+        env:
+          CI: true
+      - name: Report validation
+        if: always()
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const fs = require('fs');
+            const read = f => fs.existsSync('/tmp/'+f) ? fs.readFileSync('/tmp/'+f, 'utf8') : '';
+            const r = JSON.parse(read('schedule-results.json') || '{}');
+            const failures = (r.testResults || []).filter(t=>t.status !== 'passed').map(t=>t.message);
+            const details = read('typecheck.txt') + read('build.txt') + read('node-test.txt').slice(-16000) + failures.join('\n');
+            await github.rest.checks.create({owner:context.repo.owner, repo:context.repo.repo, name:'Schedule results', head_sha:context.sha, status:'completed', conclusion:r.success?'success':'failure', output:{title:(r.numPassedTests || 0)+'/'+(r.numTotalTests || 0)+' Jest tests passed', summary:details.slice(0,60000) || 'No test results'}});
+      - name: Record verified source and compiled plugin
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Build and format verified schedule controls"
+          git push
