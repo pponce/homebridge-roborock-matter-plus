@@ -406,6 +406,118 @@
       </label>
     </div>
 
+    <h3>Extra Schedule controls</h3>
+    <p class="help">
+      Pair the Homebridge child bridge with Apple Home to use these switches.
+      They work with existing cloud schedules. Delay excludes Routines.
+    </p>
+    <label class="checkbox">
+      <input id="enable-schedule-pause" type="checkbox" />
+      <span
+        >Pause Schedules
+        <small
+          >Turn Pause Active on in Apple Home to pause enabled schedules. Turn
+          it off to restore them.</small
+        >
+      </span>
+    </label>
+    <div id="schedule-pause-options" class="checkbox-group hidden">
+      <label class="checkbox">
+        <input id="schedule-pause-all" type="checkbox" checked />
+        <span>Pause all vacuums switch</span>
+      </label>
+      <label class="checkbox">
+        <input id="schedule-pause-per-vacuum" type="checkbox" />
+        <span>Per vacuum pause switches</span>
+      </label>
+    </div>
+    <label class="checkbox">
+      <input id="enable-schedule-delay" type="checkbox" />
+      <span
+        >Delay Schedules
+        <small
+          >Each press adds one interval to today's eligible schedules. Turn
+          Delay Active off to restore the original times.</small
+        >
+      </span>
+    </label>
+    <div id="schedule-delay-options" class="checkbox-group hidden">
+      <label class="checkbox">
+        <input id="schedule-delay-all" type="checkbox" checked />
+        <span>Delay all vacuums switch</span>
+      </label>
+      <label class="checkbox">
+        <input id="schedule-delay-per-vacuum" type="checkbox" />
+        <span>Per vacuum Delay switches</span>
+      </label>
+      <label class="field">
+        <span>Delay interval (minutes)</span>
+        <input
+          id="schedule-delay-minutes"
+          type="number"
+          min="1"
+          max="1440"
+          step="1"
+          value="60"
+        />
+        <small
+          >One interval applies to all delay switches. A delay that reaches or
+          passes the daily reset becomes a pause.</small
+        >
+      </label>
+    </div>
+    <div id="schedule-reset-options" class="hidden">
+      <label class="checkbox">
+        <input id="schedule-return-to-dock" type="checkbox" />
+        <span
+          >Return to Dock When Pausing or Delaying Schedules
+          <small
+            >Send the selected vacuums back to their docks if they are cleaning,
+            including manual runs. Delay can also reschedule the most recent
+            cleaning due in the last 10 minutes. Leave off to let cleaning
+            continue and delay only upcoming runs.</small
+          >
+        </span>
+      </label>
+      <label class="checkbox">
+        <input id="expose-pause-until-tomorrow" type="checkbox" />
+        <span
+          >Expose Pause Until Tomorrow Switch
+          <small
+            >Use one shared Apple Home switch to control automatic resume for
+            all vacuums. The switch overrides the setting below and keeps its
+            value across restarts.</small
+          >
+        </span>
+      </label>
+      <div id="schedule-pause-until-tomorrow-options" class="checkbox-group">
+        <label class="checkbox">
+          <input id="schedule-pause-until-tomorrow" type="checkbox" checked />
+          <span
+            >Pause Until Tomorrow
+            <small
+              >Resume paused schedules at the next daily reset. Turn off to
+              keep them paused until you restore them or turn automatic resume
+              back on.</small
+            >
+          </span>
+        </label>
+      </div>
+      <label class="field">
+        <span>Daily reset time</span>
+        <input id="schedule-reset-time" type="time" value="00:05" />
+        <small
+          >Homebridge uses its local time to restore delayed times daily and
+          resume pauses when Pause Until Tomorrow is on. Homebridge must be
+          running and connected to restore on time.</small
+        >
+        <small
+          >Before enabling, restore any pauses in an external controller and
+          disable its schedule automations.</small
+        >
+      </label>
+    </div>
+
     <label class="checkbox">
       <input id="enable-homekit-state-sensors" type="checkbox" />
       <span>

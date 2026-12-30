@@ -51,6 +51,25 @@ const elements = {
     "homekit-state-charging-problem"
   ),
   homeKitActionSchedules: document.getElementById("homekit-action-schedules"),
+  schedulePause: document.getElementById("enable-schedule-pause"),
+  schedulePauseAll: document.getElementById("schedule-pause-all"),
+  schedulePausePerVacuum: document.getElementById("schedule-pause-per-vacuum"),
+  schedulePauseOptions: document.getElementById("schedule-pause-options"),
+  scheduleDelay: document.getElementById("enable-schedule-delay"),
+  scheduleDelayAll: document.getElementById("schedule-delay-all"),
+  scheduleDelayPerVacuum: document.getElementById("schedule-delay-per-vacuum"),
+  scheduleDelayMinutes: document.getElementById("schedule-delay-minutes"),
+  scheduleResetTime: document.getElementById("schedule-reset-time"),
+  scheduleDelayOptions: document.getElementById("schedule-delay-options"),
+  scheduleResetOptions: document.getElementById("schedule-reset-options"),
+  scheduleReturnToDock: document.getElementById("schedule-return-to-dock"),
+  exposePauseUntilTomorrow: document.getElementById(
+    "expose-pause-until-tomorrow"
+  ),
+  pauseUntilTomorrow: document.getElementById("schedule-pause-until-tomorrow"),
+  pauseUntilTomorrowOptions: document.getElementById(
+    "schedule-pause-until-tomorrow-options"
+  ),
   homeKitActionRoutines: document.getElementById("homekit-action-routines"),
   matterChargedBatteryThreshold: document.getElementById(
     "matter-charged-battery-threshold"
@@ -282,6 +301,37 @@ async function loadConfig() {
     }
     syncActionSwitchAvailability();
     syncFeatureDependencies();
+    if (elements.schedulePause)
+      elements.schedulePause.checked =
+        config.enableSchedulePauseUntilTomorrow === true;
+    if (elements.schedulePauseAll)
+      elements.schedulePauseAll.checked = config.schedulePauseAll !== false;
+    if (elements.schedulePausePerVacuum)
+      elements.schedulePausePerVacuum.checked =
+        config.schedulePausePerVacuum === true;
+    if (elements.scheduleDelay)
+      elements.scheduleDelay.checked = config.enableScheduleDelay === true;
+    if (elements.scheduleDelayAll)
+      elements.scheduleDelayAll.checked = config.scheduleDelayAll !== false;
+    if (elements.scheduleDelayPerVacuum)
+      elements.scheduleDelayPerVacuum.checked =
+        config.scheduleDelayPerVacuum === true;
+    if (elements.scheduleDelayMinutes)
+      elements.scheduleDelayMinutes.value = String(
+        config.scheduleDelayMinutes ?? 60
+      );
+    if (elements.scheduleResetTime)
+      elements.scheduleResetTime.value = config.scheduleResetTime ?? "00:05";
+    if (elements.scheduleReturnToDock)
+      elements.scheduleReturnToDock.checked =
+        config.scheduleReturnToDock === true;
+    if (elements.exposePauseUntilTomorrow)
+      elements.exposePauseUntilTomorrow.checked =
+        config.exposeSchedulePauseUntilTomorrowSwitch === true;
+    if (elements.pauseUntilTomorrow)
+      elements.pauseUntilTomorrow.checked =
+        config.schedulePauseUntilTomorrow !== false;
+    syncScheduleControlOptions();
     if (elements.matterChargedBatteryThreshold) {
       elements.matterChargedBatteryThreshold.value =
         config.matterChargedBatteryThreshold != null
@@ -980,6 +1030,41 @@ function applyHiddenCleanModeSelection(selection) {
  */
 function syncFeatureDependencies() {}
 
+function syncScheduleControlOptions() {
+  elements.schedulePauseOptions?.classList.toggle(
+    "hidden",
+    !elements.schedulePause?.checked
+  );
+  elements.scheduleDelayOptions?.classList.toggle(
+    "hidden",
+    !elements.scheduleDelay?.checked
+  );
+  elements.scheduleResetOptions?.classList.toggle(
+    "hidden",
+    !(elements.schedulePause?.checked || elements.scheduleDelay?.checked)
+  );
+  const useSwitch = Boolean(elements.exposePauseUntilTomorrow?.checked);
+  if (elements.pauseUntilTomorrow)
+    elements.pauseUntilTomorrow.disabled = useSwitch;
+  elements.pauseUntilTomorrowOptions?.classList.toggle("disabled", useSwitch);
+}
+
+function getScheduleDelayMinutes() {
+  const value = Number(elements.scheduleDelayMinutes?.value || 60);
+  if (!Number.isInteger(value) || value < 1 || value > 1440)
+    throw new Error(
+      "Delay interval must be a whole number from 1 to 1440 minutes."
+    );
+  return value;
+}
+
+function getScheduleResetTime() {
+  const value = elements.scheduleResetTime?.value || "00:05";
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))
+    throw new Error("Daily reset time must be HH:mm.");
+  return value;
+}
+
 /** Grey out the per-action and per-state boxes while their feature is off. */
 function syncActionSwitchAvailability() {
   const on = Boolean(elements.enableHomeKitActionSwitches?.checked);
@@ -1123,6 +1208,19 @@ function pickFields(source, keys) {
 
 function getFormValues() {
   return {
+    enableSchedulePauseUntilTomorrow: Boolean(elements.schedulePause?.checked),
+    schedulePauseAll: elements.schedulePauseAll?.checked ?? true,
+    schedulePausePerVacuum: Boolean(elements.schedulePausePerVacuum?.checked),
+    enableScheduleDelay: Boolean(elements.scheduleDelay?.checked),
+    scheduleDelayAll: elements.scheduleDelayAll?.checked ?? true,
+    scheduleDelayPerVacuum: Boolean(elements.scheduleDelayPerVacuum?.checked),
+    scheduleDelayMinutes: getScheduleDelayMinutes(),
+    scheduleResetTime: getScheduleResetTime(),
+    scheduleReturnToDock: Boolean(elements.scheduleReturnToDock?.checked),
+    exposeSchedulePauseUntilTomorrowSwitch: Boolean(
+      elements.exposePauseUntilTomorrow?.checked
+    ),
+    schedulePauseUntilTomorrow: elements.pauseUntilTomorrow?.checked ?? true,
     email: getEmail(),
     password: getPassword(),
     baseURL: getBaseUrl(),
@@ -2402,6 +2500,7 @@ function init() {
   // callout for a feature that is switched off.
   syncActionSwitchAvailability();
   syncFeatureDependencies();
+  syncScheduleControlOptions();
   loadManagedDevices().catch(() => {});
   // A robot that follows the setting for every robot shows that setting.
   for (const key of HIDDEN_CLEAN_MODE_KEYS) {
@@ -2463,6 +2562,18 @@ function init() {
     });
   }
   elements.login.addEventListener("click", login);
+  elements.schedulePause?.addEventListener(
+    "change",
+    syncScheduleControlOptions
+  );
+  elements.scheduleDelay?.addEventListener(
+    "change",
+    syncScheduleControlOptions
+  );
+  elements.exposePauseUntilTomorrow?.addEventListener(
+    "change",
+    syncScheduleControlOptions
+  );
   elements.send2fa.addEventListener("click", sendTwoFactorEmail);
   elements.verify2fa.addEventListener("click", verifyTwoFactorCode);
   elements.logout.addEventListener("click", logout);
