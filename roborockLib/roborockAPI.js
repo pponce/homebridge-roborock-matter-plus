@@ -6722,7 +6722,16 @@ class Roborock {
 
     let entry;
     const promise = new Promise((resolve, reject) => {
-      entry = { resolve, reject, timeout: undefined, liveFrames: 0 };
+      entry = {
+        resolve,
+        reject,
+        timeout: undefined,
+        liveFrames: 0,
+        transport: "cloud",
+        operationClass: "secure-map",
+        sessionGeneration: this.rr_mqtt_connector.getSessionGeneration?.(),
+        method: b01Q7Adapter.B01_MAP_UPLOAD_METHOD,
+      };
     });
     entry.promise = promise;
     this.pendingB01MapRequests.set(duid, entry);

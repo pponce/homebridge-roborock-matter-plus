@@ -83,6 +83,15 @@ class MqttSessionRecovery {
       enabled: true,
       preventiveRefreshEnabled: this.preventiveRefreshEnabled,
       preventiveRefreshMinutes: this.preventiveRefreshMinutes,
+      preventiveRemainingMs:
+        this.readyAt === null
+          ? null
+          : Math.max(
+              0,
+              this.preventiveRefreshMinutes * 60_000 -
+                (performance.now() - this.readyAt)
+            ),
+      waitingForIdle: this.lastResult === "deferred",
       inProgress: this.recovering,
       lastReason: this.lastReason,
       lastResult: this.lastResult,
@@ -121,7 +130,8 @@ class MqttSessionRecovery {
 
   rejectPending() {
     for (const { map, key, request } of this.pending()) {
-      this.adapter.clearTimeout(request.timeout);
+      if (request.timeout !== undefined)
+        this.adapter.clearTimeout(request.timeout);
       map.delete(key);
       // Teardown is not a robot reply; keep upstream silence/breaker evidence.
       (request.abandon ?? request.reject)(
@@ -131,6 +141,12 @@ class MqttSessionRecovery {
           ),
           {
             code: "MQTT_SESSION_REPLACED",
+            generation:
+              request.sessionGeneration ??
+              this.connector.sessionDiagnostics.generation,
+            method: request.method,
+            operationClass: request.operationClass,
+            ambiguousWrite: request.operationClass === "write",
             transientKind: "mqtt session replaced",
             transportWasUp: false,
             unansweredRequest: false,
@@ -169,6 +185,13 @@ class MqttSessionRecovery {
     } else candidate.end(true);
   }
 
+  busy() {
+    return (
+      this.pending().length > 0 ||
+      this.adapter.config.isScheduleOperationPending?.() === true
+    );
+  }
+
   canRecoverSilence() {
     const lastRestartAt = this.adapter.cloudSessionHealth?.lastRestartAt || 0;
     return (
@@ -189,7 +212,7 @@ class MqttSessionRecovery {
     if (this.stopped || performance.now() < this.nextAllowedAt)
       return Promise.resolve(false);
     // A busy preventive refresh defers before touching the shared send gate.
-    if (reason === "preventive" && this.pending().length) {
+    if (reason === "preventive" && (!this.connector.isReady() || this.busy())) {
       this.lastReason = reason;
       this.lastResult = "deferred";
       this.connector.sessionDiagnostics.emit(true);
@@ -230,7 +253,7 @@ class MqttSessionRecovery {
       // Never deliberately interrupt an active request for an age refresh.
       // New inbound evidence during a reactive drain also cancels the need.
       if (
-        (reason === "preventive" && this.pending().length) ||
+        (reason === "preventive" && this.busy()) ||
         (reason === "correlated-silence" &&
           before.rawSequence !==
             connector.sessionDiagnostics.captureRequest().rawSequence)

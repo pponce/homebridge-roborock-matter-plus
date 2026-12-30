@@ -388,6 +388,8 @@ class roborock_mqtt_connector {
   }
 
   async initMQTT_Subscribe() {
+    if (this.connectionEventsWanted && this.eventsInstalledFor === this.client)
+      return;
     // This used to invoke a `restart` method on the adapter, which the
     // Roborock class has never had — so on the one path it was written for
     // (the broker
@@ -420,6 +422,8 @@ class roborock_mqtt_connector {
    * every client openClient builds.
    */
   installConnectionEvents() {
+    if (!this.client || this.eventsInstalledFor === this.client) return;
+    this.eventsInstalledFor = this.client;
     // Observe every SUBACK packet without changing mqtt.js subscription
     // behaviour; its callback is not the only evidence of one.
     this.listen("packetreceive", (packet) => {
@@ -586,6 +590,7 @@ class roborock_mqtt_connector {
   }
 
   async initMQTT_Message() {
+    if (this.messageHandler) return;
     this.adapter.log.debug(`MQTT initialized.`);
 
     // Kept, so every client openClient builds gets it too.
@@ -1084,6 +1089,10 @@ class roborock_mqtt_connector {
       }
       throw error;
     });
+  }
+
+  getSessionGeneration() {
+    return this.sessionDiagnostics.generation;
   }
 
   sendMessage(duid, roborockMessage, onNotSent) {
