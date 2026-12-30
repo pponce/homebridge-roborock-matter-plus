@@ -120,7 +120,10 @@ for (const action of ["pause", "delay", "startDelay"]) {
       await h.controller.execute("robot", action);
       assert.equal(h.statusReads, 0);
       assert.equal(h.cleaning, true);
-      assert.equal(h.calls.some(([kind]) => kind === "dock"), false);
+      assert.equal(
+        h.calls.some(([kind]) => kind === "dock"),
+        false
+      );
       if (action === "pause") {
         assert.equal(h.controller.status("robot").paused, true);
         assert.ok(h.timers.every((timer) => !timer.enabled));

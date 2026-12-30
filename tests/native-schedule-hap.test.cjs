@@ -351,7 +351,10 @@ test("the settings page controls auto-resume without an extra Home switch by def
   h.accessories.push(cached);
   h.sync();
   assert.deepEqual(h.removed, [cached]);
-  assert.deepEqual(h.accessories.map((a) => a.context.control), ["pause"]);
+  assert.deepEqual(
+    h.accessories.map((a) => a.context.control),
+    ["pause"]
+  );
   assert.equal(h.engines[0].options.config.schedulePauseUntilTomorrow, false);
   assert.equal(h.engines[0].options.config.scheduleReturnToDock, true);
 });
