@@ -218,7 +218,8 @@ class NativeScheduleControls {
         if (this.disposed ||
             !this.controller ||
             this.bindings.get(accessory.UUID) !== accessory ||
-            (context.control === "delay" && !value))
+            (context.control === "delay" &&
+                (!value || this.delayPulses.has(context.duid))))
             return;
         if (context.control === "pauseUntilTomorrow") {
             this.acceptPausePreference(value);

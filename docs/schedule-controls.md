@@ -10,7 +10,8 @@ or both. Each feature is off by default and starts with the all-vacuums option s
 - **Pause Active** disables the selected vacuum's enabled schedules. Turn it off
   to restore them without starting a cleaning or replaying missed runs.
 - **Delay X Minutes** postpones today's eligible schedules by one interval per press.
-  The button resets after 1.5 seconds, even if the cloud update is still pending.
+  Repeated ON writes count as one press until the button resets after 1.5 seconds.
+  Press again after it resets to add another interval, even if an update is pending.
 - **Delay Active** turns on during a delay. Turn it off to restore the original
   schedule times. Turning it on when inactive applies one interval.
 - **Pause Until Tomorrow** is an optional shared switch that controls automatic
@@ -29,8 +30,15 @@ pause or delay schedules. This includes manually started cleaning. For example,
 if the first room starts at 09:00, pressing **Delay 60 Minutes** at 09:05 can
 dock the robot, move that room to 10:00 and push later rooms back an hour.
 
-The dock command applies once per request. Later manual cleaning can continue.
-Canceling, restoring schedules or restarting Homebridge never sends a dock command.
+If the robot is washing its mop as part of a cleaning job, the plugin stops the
+wash, waits for a pause and sends the robot to charge. It checks that the robot
+is returning or docked before changing schedules. If the robot is still on its
+way to wash, it goes directly to charge. A standalone wash is left alone.
+
+If the plugin cannot confirm the wash stopped or the return began, it reports
+the failure in the Homebridge log and leaves that vacuum's schedules unchanged.
+Check the robot in the Roborock app before trying again. Canceling a delay,
+restoring schedules or restarting Homebridge never sends a dock command.
 
 ## Choose when paused schedules resume
 
