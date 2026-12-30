@@ -88,7 +88,7 @@ What Home automations may do with a robot vacuum is up to Apple. Measured in [#3
 
 The plugin fills both gaps with optional extras, as plain HomeKit accessories:
 
-- **Switches.** Each robot can get `Vicky Start Cleaning`, `Vicky Return to Dock`, `Vicky Empty Bin`, `Vicky Pause` and `Vicky Find`. Any automation, scene or Shortcut can turn a switch on, and the switch does the rest, then turns itself off again. Start Cleaning starts the clean the tile would start, including any rooms selected on the tile.
+- **Switches.** Each robot can get `Vicky Start Cleaning`, `Vicky Return to Dock`, `Vicky Empty Bin`, `Vicky Pause` and `Vicky Find`. Any automation, scene or Shortcut can turn a switch on. Each switch accepts one command, ignores repeated ON writes for 1.5 seconds and then turns off. Start Cleaning starts the clean the tile would start, including any rooms selected on the tile.
 - **Sensors.** Read-only contact sensors: `Vicky Docked`, `Vicky Cleaning`, `Vicky Water Tank Empty`, `Vicky Dirty Water Tank Full`, `Vicky Cleaning Fluid Empty` and `Vicky Charging Problem`. Apple Home accepts a contact sensor where it refuses a vacuum, so "when the robot leaves its dock, turn on the hall light" becomes possible. Not docked and not cleaning usually means the robot is stuck somewhere. A sensor reads Closed while its state is true.
 - **Schedule switches.** Turn the schedules you made in the Roborock app on and off, for example while you are on holiday. Days, times and rooms stay in the Roborock app.
 - **Routine switches.** Run a Routine from the Roborock app, so "Hey Siri, turn on Deep Clean" works.
