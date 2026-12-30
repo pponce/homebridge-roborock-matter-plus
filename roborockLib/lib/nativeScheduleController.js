@@ -74,6 +74,7 @@ class NativeScheduleController {
     this.settings = validateSettings(config);
     this.state = store.load();
     this.tail = Promise.resolve();
+    this.recoveryBatches = 0;
     this.disposed = false;
   }
 
@@ -451,18 +452,28 @@ class NativeScheduleController {
       return false;
     return !s.retryAt || s.retryAt <= this.clock();
   }
+  get restoring() {
+    return this.recoveryBatches > 0;
+  }
   async recoverDue() {
-    for (const duid of Object.keys(this.state.robots)) {
-      if (!this.needsRecovery(this.state.robots[duid])) continue;
-      try {
-        await this.enqueue(() => {
-          // A preference or newer request may have changed while this waited.
-          if (this.needsRecovery(this.state.robots[duid]))
-            return this.recoverOne(duid);
-        });
-      } catch {
-        this.deferRecovery(duid);
+    // The account queue covers one vacuum at a time. Keep the whole reset
+    // visible to preventive MQTT refresh, including the gaps between vacuums.
+    this.recoveryBatches++;
+    try {
+      for (const duid of Object.keys(this.state.robots)) {
+        if (!this.needsRecovery(this.state.robots[duid])) continue;
+        try {
+          await this.enqueue(() => {
+            // A preference or newer request may have changed while this waited.
+            if (this.needsRecovery(this.state.robots[duid]))
+              return this.recoverOne(duid);
+          });
+        } catch {
+          this.deferRecovery(duid);
+        }
       }
+    } finally {
+      this.recoveryBatches--;
     }
   }
   async execute(duid, action, pressedAt = this.clock()) {

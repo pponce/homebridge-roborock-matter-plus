@@ -640,3 +640,63 @@ test("the last eligible timeout remains in diagnostics after recovery disconnect
   expect(snapshot().lastEligibleRead.generation).toBe(1);
   expect(snapshot().rawSilenceDuringRequest).toBeNull();
 });
+
+test("queued schedule batches defer preventive refresh even between their cloud requests", async () => {
+  const {
+    ScheduleAccountCoordinator,
+    ScheduleWriteBatcher,
+  } = require("../src/hap_schedule_accessory.ts");
+  const account = new ScheduleAccountCoordinator();
+  let finish;
+  const batcher = new ScheduleWriteBatcher(
+    () =>
+      account.enqueue(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve(new Map());
+          }),
+        () => new Map()
+      ),
+    (x) => x.id,
+    1000
+  );
+  await restartWith({
+    enableMqttSessionRecovery: true,
+    enableMqttPreventiveRefresh: true,
+    mqttPreventiveRefreshMinutes: 1,
+    isScheduleOperationPending: () => account.busy || batcher.busy,
+  });
+  await jest.advanceTimersByTimeAsync(59500);
+  const write = batcher.enqueue({ id: "timer" });
+  await jest.advanceTimersByTimeAsync(500);
+  expect(account.busy).toBe(false);
+  expect(batcher.busy).toBe(true);
+  expect(mockClients[0].endAsync).not.toHaveBeenCalled();
+  await jest.advanceTimersByTimeAsync(60000);
+  expect(account.busy).toBe(true);
+  expect(adapter.pendingRequests.size).toBe(0);
+  expect(mockClients[0].endAsync).not.toHaveBeenCalled();
+  finish();
+  expect(await write).toBe(true);
+  await jest.advanceTimersByTimeAsync(60000);
+  expect(mockClients[0].endAsync).toHaveBeenCalledWith(true);
+  await replacementReady();
+});
+
+test("a schedule queued just before teardown defers refresh without delaying failure recovery", async () => {
+  let busy = false;
+  adapter.config.isScheduleOperationPending = () => busy;
+  const refresh = connector.recovery.recreate("preventive");
+  busy = true;
+  expect(await refresh).toBe(false);
+  expect(mockClients[0].endAsync).not.toHaveBeenCalled();
+  expect(connector.recovery.sendPaused).toBe(false);
+  expect(connector.recovery.snapshot().cooldownRemainingMs).toBe(0);
+
+  // A real outage must still be able to recover while the schedule is busy.
+  const recovery = connector.recovery.recreate("cloud-silence");
+  await jest.advanceTimersByTimeAsync(0);
+  expect(mockClients).toHaveLength(2);
+  await replacementReady();
+  expect(await recovery).toBe(true);
+});

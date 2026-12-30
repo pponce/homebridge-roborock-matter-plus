@@ -214,6 +214,10 @@ export class ScheduleWriteQueue {
 }
 
 export class ScheduleAccountCoordinator {
+  private queuedOperations = 0;
+  get busy(): boolean {
+    return this.queuedOperations > 0;
+  }
   private tail: Promise<void> = Promise.resolve();
   private throttleUntil = 0;
   private throttleError: unknown;
@@ -235,6 +239,7 @@ export class ScheduleAccountCoordinator {
     operation: () => Promise<T>,
     rejectedDuringCooldown: (error: unknown) => T
   ): Promise<T> {
+    this.queuedOperations++;
     const run = this.tail.then(async () => {
       const throttle = this.currentThrottleError();
       if (throttle !== undefined) {
@@ -248,7 +253,9 @@ export class ScheduleAccountCoordinator {
       () => undefined,
       () => undefined
     );
-    return run;
+    return run.finally(() => {
+      this.queuedOperations--;
+    });
   }
 
   recordThrottle(error: unknown): void {
@@ -304,6 +311,10 @@ interface PendingScheduleWrite<T> {
 }
 
 export class ScheduleWriteBatcher<T> {
+  private queuedBatches = 0;
+  get busy(): boolean {
+    return this.pending.size > 0 || this.queuedBatches > 0;
+  }
   private readonly queue = new ScheduleWriteQueue();
   private readonly pending = new Map<string, PendingScheduleWrite<T>>();
   private timer: ReturnType<typeof scheduleTimer> | undefined;
@@ -358,6 +369,7 @@ export class ScheduleWriteBatcher<T> {
     const batch = [...this.pending.values()];
     this.pending.clear();
 
+    this.queuedBatches++;
     void this.queue
       .enqueue(() => this.executeBatch(batch.map((pending) => pending.value)))
       .then(
@@ -380,7 +392,10 @@ export class ScheduleWriteBatcher<T> {
             pending.reject(error);
           }
         }
-      );
+      )
+      .finally(() => {
+        this.queuedBatches--;
+      });
   }
 }
 
@@ -1447,6 +1462,10 @@ export default class RoborockHapScheduleAccessory {
     }
 
     return { ok: true, schedules, reason: undefined };
+  }
+
+  hasPendingScheduleWrites(): boolean {
+    return this.writeBatcher.busy;
   }
 
   enqueueScheduleWrite(

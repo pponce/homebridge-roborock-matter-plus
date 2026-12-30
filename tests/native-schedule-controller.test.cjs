@@ -822,3 +822,34 @@ test("changing the shared preference preserves an existing stacked delay across 
     ["0 9 ? * 1,2,3,4,5", "30 9 ? * 1,2,3,4,5"]
   );
 });
+
+test("daily restoration covers every vacuum and releases the guard before a retry", async (t) => {
+  const h = harness(t);
+  const c = h.controller;
+  await c.execute("a", "pause");
+  c.state.robots.b = clone(c.state.robots.a);
+  h.now = time("00:06", "2026-10-10");
+  const snapshots = [];
+  c.changed = () => snapshots.push(c.restoring);
+  const read = c.api.getJobs;
+  c.api.getJobs = async (id) => {
+    if (id === "a") throw new Error("first robot unavailable");
+    return read(id);
+  };
+
+  assert.equal(c.restoring, false);
+  const reset = c.recoverDue();
+  assert.equal(c.restoring, true);
+  await reset;
+  assert.equal(c.status("a").recovering, true);
+  assert.equal(c.status("b").paused, false);
+  assert.ok(snapshots.length >= 2);
+  assert.ok(snapshots.every(Boolean));
+  assert.equal(c.restoring, false);
+
+  c.api.getJobs = read;
+  h.now += 61000;
+  await c.recoverDue();
+  assert.equal(c.status("a").paused, false);
+  assert.equal(c.restoring, false);
+});

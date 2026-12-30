@@ -436,6 +436,72 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+test("Pause All and Resume All protect the entire batch and release while paused", async (t) => {
+  const h = harness(t, { enableSchedulePauseUntilTomorrow: true });
+  h.sync();
+  const pause = h.characteristic(null, "pause");
+  for (const value of [true, false]) {
+    const last = deferred();
+    const action = value ? "pause" : "resume";
+    h.execute = async (id, _action, engine) => {
+      if (id === "b") await last.promise;
+      engine.state.robots[id] = { paused: value, delayed: false };
+      engine.options.changed();
+    };
+    assert.equal(h.manager.busy, false);
+    pause.set(value);
+    // The press is queued but no robot request has been sent yet.
+    assert.equal(h.manager.busy, true);
+    await tick();
+    assert.deepEqual(h.calls.slice(-2), [
+      ["a", action],
+      ["b", action],
+    ]);
+    assert.equal(h.engines[0].status("a").paused, value);
+    assert.equal(h.engines[0].status("b").paused, !value);
+    assert.equal(h.manager.busy, true);
+    last.resolve();
+    await h.manager.commandTail;
+    assert.equal(pause.get(), value);
+    assert.equal(h.manager.busy, false);
+  }
+});
+
+test("automatic restoration holds the refresh guard without a HomeKit press", (t) => {
+  const h = harness(t, { enableSchedulePauseUntilTomorrow: true });
+  h.sync();
+  const engine = h.engines[0];
+  engine.restoring = true;
+  assert.equal(h.manager.busy, true);
+  engine.restoring = false;
+  assert.equal(h.manager.busy, false);
+  assert.deepEqual(h.calls, []);
+});
+
+test("a failed pause keeps the refresh guard until the queued delay finishes", async (t) => {
+  const h = harness(t, {
+    enableSchedulePauseUntilTomorrow: true,
+    schedulePausePerVacuum: true,
+    enableScheduleDelay: true,
+  });
+  h.sync();
+  h.fail = "a";
+  h.characteristic("a", "pause").set(true);
+  const first = h.manager.commandTail;
+  h.characteristic(null, "delay").set(true);
+  await first;
+  assert.equal(h.manager.busy, true);
+  await h.manager.commandTail;
+  assert.deepEqual(h.calls, [
+    ["a", "pause"],
+    ["a", "delay"],
+    ["b", "delay"],
+  ]);
+  assert.equal(h.errors.length, 2);
+  assert.equal(h.characteristic(null, "delayActive").get(), true);
+  assert.equal(h.manager.busy, false);
+});
+
 test("pause stays optimistic through initialization, GETs and refreshes; aggregate follows any robot", async (t) => {
   const h = harness(t, {
     enableSchedulePauseUntilTomorrow: true,

@@ -138,6 +138,12 @@ class RoborockPlatform {
             enableLiveRoomTracking: this.platformConfig.enableLiveRoomTracking !== false,
             cloudOnlyMode: Boolean(this.platformConfig.cloudOnlyMode),
             enableMqttPreventiveRefresh: this.platformConfig.enableMqttPreventiveRefresh !== false,
+            isScheduleOperationPending: () => {
+                var _a;
+                return this.scheduleAccountCoordinator.busy ||
+                    ((_a = this.nativeScheduleControls) === null || _a === void 0 ? void 0 : _a.busy) === true ||
+                    [...this.hapScheduleAccessories.values()].some((schedule) => schedule.hasPendingScheduleWrites());
+            },
             mqttPreventiveRefreshMinutes: this.platformConfig.mqttPreventiveRefreshMinutes,
             // On unless turned off. Roborock's broker stops delivering replies about
             // 3 h 10 min after a connection is made, while the link still looks up

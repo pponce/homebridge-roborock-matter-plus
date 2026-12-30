@@ -154,8 +154,12 @@ class ScheduleWriteQueue {
 }
 exports.ScheduleWriteQueue = ScheduleWriteQueue;
 class ScheduleAccountCoordinator {
+    get busy() {
+        return this.queuedOperations > 0;
+    }
     constructor(policy = exports.DEFAULT_SCHEDULE_POLICY) {
         this.policy = policy;
+        this.queuedOperations = 0;
         this.tail = Promise.resolve();
         this.throttleUntil = 0;
         this.metrics = {
@@ -169,6 +173,7 @@ class ScheduleAccountCoordinator {
         };
     }
     enqueue(operation, rejectedDuringCooldown) {
+        this.queuedOperations++;
         const run = this.tail.then(async () => {
             const throttle = this.currentThrottleError();
             if (throttle !== undefined) {
@@ -178,7 +183,9 @@ class ScheduleAccountCoordinator {
             return operation();
         });
         this.tail = run.then(() => undefined, () => undefined);
-        return run;
+        return run.finally(() => {
+            this.queuedOperations--;
+        });
     }
     recordThrottle(error) {
         this.throttleUntil = Math.max(this.throttleUntil, Date.now() + this.policy.throttleCooldownMs);
@@ -222,11 +229,15 @@ class ScheduleAccountCoordinator {
 }
 exports.ScheduleAccountCoordinator = ScheduleAccountCoordinator;
 class ScheduleWriteBatcher {
+    get busy() {
+        return this.pending.size > 0 || this.queuedBatches > 0;
+    }
     constructor(executeBatch, keyOf, windowMs = SCHEDULE_WRITE_BATCH_WINDOW_MS, onSuperseded = () => undefined) {
         this.executeBatch = executeBatch;
         this.keyOf = keyOf;
         this.windowMs = windowMs;
         this.onSuperseded = onSuperseded;
+        this.queuedBatches = 0;
         this.queue = new ScheduleWriteQueue();
         this.pending = new Map();
     }
@@ -264,6 +275,7 @@ class ScheduleWriteBatcher {
     flush() {
         const batch = [...this.pending.values()];
         this.pending.clear();
+        this.queuedBatches++;
         void this.queue
             .enqueue(() => this.executeBatch(batch.map((pending) => pending.value)))
             .then((failures) => {
@@ -284,6 +296,9 @@ class ScheduleWriteBatcher {
             for (const pending of batch) {
                 pending.reject(error);
             }
+        })
+            .finally(() => {
+            this.queuedBatches--;
         });
     }
 }
@@ -1048,6 +1063,9 @@ class RoborockHapScheduleAccessory {
             }
         }
         return { ok: true, schedules, reason: undefined };
+    }
+    hasPendingScheduleWrites() {
+        return this.writeBatcher.busy;
     }
     enqueueScheduleWrite(scheduleId, enabled, progress = {}) {
         return this.writeBatcher.enqueue({ scheduleId, enabled, ...progress });

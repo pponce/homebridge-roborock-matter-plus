@@ -169,6 +169,15 @@ class MqttSessionRecovery {
     } else candidate.end(true);
   }
 
+  // A schedule operation can have no outstanding MQTT request while it
+  // verifies a write, waits for the next write or moves to another vacuum.
+  busy() {
+    return (
+      this.pending().length > 0 ||
+      this.adapter.config.isScheduleOperationPending?.() === true
+    );
+  }
+
   canRecoverSilence() {
     const lastRestartAt = this.adapter.cloudSessionHealth?.lastRestartAt || 0;
     return (
@@ -189,7 +198,7 @@ class MqttSessionRecovery {
     if (this.stopped || performance.now() < this.nextAllowedAt)
       return Promise.resolve(false);
     // A busy preventive refresh defers before touching the shared send gate.
-    if (reason === "preventive" && this.pending().length) {
+    if (reason === "preventive" && this.busy()) {
       this.lastReason = reason;
       this.lastResult = "deferred";
       this.connector.sessionDiagnostics.emit(true);
@@ -230,11 +239,14 @@ class MqttSessionRecovery {
       // Never deliberately interrupt an active request for an age refresh.
       // New inbound evidence during a reactive drain also cancels the need.
       if (
-        (reason === "preventive" && this.pending().length) ||
+        (reason === "preventive" && this.busy()) ||
         (reason === "correlated-silence" &&
           before.rawSequence !==
             connector.sessionDiagnostics.captureRequest().rawSequence)
       ) {
+        // A deferred refresh never replaced the session. Do not make
+        // a subsequent failure wait for a refresh that did not happen.
+        if (reason === "preventive") this.nextAllowedAt = 0;
         this.lastResult = "deferred";
         return false;
       }

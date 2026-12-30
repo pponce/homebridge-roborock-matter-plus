@@ -63,7 +63,11 @@ at least the configured interval. Refresh can occur up to a minute after that ag
 or later while requests are outstanding. Refresh defers if any cloud request is
 outstanding, including a write or B01 map request, before closing the send gate.
 Commands arriving during that deferral can still use the ready session.
-It does not coordinate entire multi-command schedule transactions.
+Preventive refresh also waits for queued schedule writes and for pause, delay
+and restoration operations to finish across all selected vacuums. It checks
+again on the next one-minute tick. A pause that lasts several days only holds
+off refresh while the plugin changes or restores schedules. Recovery after a
+connection failure can still run during a schedule operation.
 
 Lifecycle logs contain reasons, generations, timing and cooldowns, not credentials
 or request payloads. The regression tests drive real connector callbacks and

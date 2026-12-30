@@ -213,6 +213,12 @@ export default class RoborockPlatform implements DynamicPlatformPlugin {
       cloudOnlyMode: Boolean(this.platformConfig.cloudOnlyMode),
       enableMqttPreventiveRefresh:
         this.platformConfig.enableMqttPreventiveRefresh !== false,
+      isScheduleOperationPending: () =>
+        this.scheduleAccountCoordinator.busy ||
+        this.nativeScheduleControls?.busy === true ||
+        [...this.hapScheduleAccessories.values()].some((schedule) =>
+          schedule.hasPendingScheduleWrites()
+        ),
       mqttPreventiveRefreshMinutes:
         this.platformConfig.mqttPreventiveRefreshMinutes,
       // On unless turned off. Roborock's broker stops delivering replies about
