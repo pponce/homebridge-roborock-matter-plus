@@ -120,7 +120,10 @@ for (const action of ["pause", "delay", "startDelay"]) {
       await h.controller.execute("robot", action);
       assert.equal(h.statusReads, 0);
       assert.equal(h.cleaning, true);
-      assert.equal(h.calls.some(([kind]) => kind === "dock"), false);
+      assert.equal(
+        h.calls.some(([kind]) => kind === "dock"),
+        false
+      );
       if (action === "pause") {
         assert.equal(h.controller.status("robot").paused, true);
         assert.ok(h.timers.every((timer) => !timer.enabled));
@@ -152,7 +155,7 @@ for (const action of ["pause", "delay", "startDelay"]) {
 
 // Drive the real adapter with fresh robot replies while the controller owns
 // the schedule changes. A dock acknowledgement can precede a state change.
-function washHarness(t, states, rejectedCommand) {
+function dockingHarness(t, states, rejectedCommand) {
   const h = harness(t);
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: h.now });
   h.commands = [];
@@ -210,8 +213,26 @@ const paused = { state: 10, in_cleaning: 3 };
 const returning = { state: 6, in_cleaning: 0 };
 
 for (const action of ["pause", "delay", "startDelay"]) {
+  test(`${action} sends a paused room clean to charge once before schedule edits`, async (t) => {
+    const h = dockingHarness(t, [paused]);
+    await h.run(action);
+    assert.equal(h.statusReads, 1);
+    assert.deepEqual(h.commands, ["app_charge"]);
+    assert.match(h.logs[0][1], /return to dock for a paused clean/);
+    if (action === "pause") {
+      assert.ok(h.timers.every((timer) => !timer.enabled));
+      assert.equal(h.controller.status("robot").paused, true);
+    } else {
+      // At 09:05 both the interrupted 09:00 run and the 09:30 run qualify.
+      assert.deepEqual(
+        h.jobs.map((job) => job.cron),
+        ["0 10 ? * 1,2,3,4,5", "30 10 ? * 1,2,3,4,5"]
+      );
+    }
+  });
+
   test(`${action} stops an active wash and confirms return before editing schedules`, async (t) => {
-    const h = washHarness(t, [
+    const h = dockingHarness(t, [
       washing,
       washing,
       paused,
@@ -235,8 +256,39 @@ for (const action of ["pause", "delay", "startDelay"]) {
   });
 }
 
+test("only an unfinished cleaning task qualifies a paused robot for docking", () => {
+  for (const mode of [1, 2, 3]) {
+    const status = { state: 10, in_cleaning: mode };
+    assert.equal(cleaningFromStatus({ ...status, charge_status: 0 }), true);
+    assert.equal(cleaningFromStatus({ ...status, charge_status: 1 }), true);
+  }
+  for (const mode of [0, null, undefined, 4, "3"]) {
+    assert.equal(cleaningFromStatus({ state: 10, in_cleaning: mode }), false);
+  }
+  for (const state of [3, 6, 8, 15, 100]) {
+    assert.equal(cleaningFromStatus({ state, in_cleaning: 3 }), false);
+  }
+});
+
+test("schedule pause leaves a paused job alone with docking disabled", async (t) => {
+  const h = dockingHarness(t, [paused]);
+  h.controller = h.newController({ scheduleReturnToDock: false });
+  await h.run("pause");
+  assert.deepEqual(h.commands, []);
+  assert.equal(h.statusReads, 0);
+  assert.ok(h.timers.every((timer) => !timer.enabled));
+});
+
+test("a rejected dock for a paused job is not replayed", async (t) => {
+  const h = dockingHarness(t, [paused], "app_charge");
+  await h.run("pause", /command refused/);
+  assert.deepEqual(h.commands, ["app_charge"]);
+  assert.deepEqual(h.calls, []);
+  assert.equal(h.controller.status("robot").paused, false);
+});
+
 test("travelling to wash goes directly to charge", async (t) => {
-  const h = washHarness(t, [{ state: 26, in_cleaning: 3 }]);
+  const h = dockingHarness(t, [{ state: 26, in_cleaning: 3 }]);
   await h.run("pause");
   assert.deepEqual(h.commands, ["app_charge"]);
   assert.equal(h.statusReads, 1);
@@ -244,16 +296,16 @@ test("travelling to wash goes directly to charge", async (t) => {
 
 for (const state of [6, 8, 15, 100]) {
   test(`state ${state} after wash stop needs no extra dock command`, async (t) => {
-    const h = washHarness(t, [washing, { state, in_cleaning: 0 }]);
+    const h = dockingHarness(t, [washing, { state, in_cleaning: 0 }]);
     await h.run("pause");
     assert.deepEqual(h.commands, ["app_stop_wash"]);
     assert.ok(h.timers.every((timer) => !timer.enabled));
   });
 }
 
-for (const state of [23, 26]) {
+for (const state of [10, 23, 26]) {
   test(`state ${state} without a cleaning task leaves the dock alone`, async (t) => {
-    const h = washHarness(t, [{ state, in_cleaning: 0 }]);
+    const h = dockingHarness(t, [{ state, in_cleaning: 0 }]);
     await h.run("delay");
     assert.deepEqual(h.commands, []);
     assert.equal(h.jobs[0].cron, "0 9 ? * 1,2,3,4,5");
@@ -272,7 +324,7 @@ for (const [reason, states, error, rejected] of [
   ["still paused", [washing, ...Array(5).fill(paused)], /confirm return/],
 ]) {
   test(`no replay or schedule edits when docking fails (${reason})`, async (t) => {
-    const h = washHarness(t, [...states], rejected);
+    const h = dockingHarness(t, [...states], rejected);
     await h.run("pause", error);
     const charging = states.includes(paused);
     assert.deepEqual(
