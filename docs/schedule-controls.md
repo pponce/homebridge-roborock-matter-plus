@@ -21,14 +21,19 @@ or both. Each feature is off by default and starts with the all-vacuums option s
 With both features enabled and the default scopes, Apple Home shows three
 switches. Exposing **Pause Until Tomorrow** adds a fourth.
 
-## Choose what happens to a running vacuum
+## Choose when to send a vacuum to its dock
 
 **Return to Dock When Pausing or Delaying Schedules** is off by default.
-An active cleaning continues and Delay moves only future runs. Turn this option on
-to send each selected vacuum that is cleaning back to its dock when you explicitly
-pause or delay schedules. This includes manually started cleaning. For example,
-if the first room starts at 09:00, pressing **Delay 60 Minutes** at 09:05 can
-dock the robot, move that room to 10:00 and push later rooms back an hour.
+With it off, cleaning continues or stays paused and Delay moves only future runs.
+
+Turn it on to send a vacuum home when you pause or delay its schedules during
+a scheduled or manual clean. This includes a paused clean if the robot still
+reports an unfinished whole-home, zone or room job. An idle robot or a paused
+robot with no unfinished job stays where it is.
+
+For example, if you pause a room clean in Apple Home and then turn on **All
+Vacuums Pause Active**, that robot goes home and schedules pause for all
+selected vacuums. Pausing a cleaning job by itself leaves schedules unchanged.
 
 If the robot is washing its mop as part of a cleaning job, the plugin stops the
 wash, waits for a pause and sends the robot to charge. It checks that the robot
@@ -91,11 +96,11 @@ behavior.
 Each press uses the current schedule times, including any delays already applied.
 
 - Delay moves today's future enabled schedules.
-- With return to dock enabled, if the vacuum is cleaning, Delay also considers
-  the most recent enabled schedule due within the preceding ten minutes. If
-  several schedules tie for that time, Delay leaves them alone and logs the ambiguity.
-- A paused vacuum keeps its schedule times. An explicit request can still dock
-  it when return to dock is enabled.
+- When Delay sends a running or paused cleaning job back to the dock, it also
+  considers the most recent enabled schedule due within the preceding ten
+  minutes. If several schedules tie, Delay skips them and logs the ambiguity.
+- If **Pause Active** is already on, Delay leaves schedule times unchanged.
+  It can still send a vacuum with an unfinished cleaning job to its dock.
 - Disabled schedules and schedules without an occurrence today stay unchanged.
 
 With return to dock enabled, a 09:00 schedule can move to 10:00 after a press at 09:05 while the

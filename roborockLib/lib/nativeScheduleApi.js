@@ -44,14 +44,11 @@ function parseStatus(value) {
 function cleaningFromStatus(value) {
   const status = parseStatus(value);
   if ([5, 11, 17, 18].includes(status.state)) return true;
-  // Mop washing during a task does not mean the task has finished.
-  if ([23, 26].includes(status.state) && [1, 2, 3].includes(status.in_cleaning))
-    return true;
-  if (
-    [2, 3, 6, 8, 10, 12, 14, 15, 16, 22, 23, 26, 28, 29, 100].includes(
-      status.state
-    )
-  )
+  // A paused robot or a mop wash may still belong to an unfinished full,
+  // zone or room clean. charge_status can remain set away from the dock.
+  if ([10, 23, 26].includes(status.state))
+    return [1, 2, 3].includes(status.in_cleaning);
+  if ([2, 3, 6, 8, 12, 14, 15, 16, 22, 28, 29, 100].includes(status.state))
     return false;
   throw new Error(
     "Robot state is not recognized for schedule delay eligibility"
@@ -198,6 +195,9 @@ function createNativeScheduleApi(roborock, coordinator) {
       if (status.state !== 23) {
         await spaceWrite();
         await command(duid, "app_charge", []);
+        if (status.state === 10) {
+          log(duid, "Robot acknowledged return to dock for a paused clean.");
+        }
         return true;
       }
 
